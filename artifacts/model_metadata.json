@@ -1,0 +1,31 @@
+{
+  "clases_nlp": [
+    "aprovisionar_computo_bd",
+    "aprovisionar_datos_storage",
+    "consultar_politicas",
+    "crear_proyecto_gcp",
+    "crear_service_account",
+    "despedida",
+    "iam_grant_permisos",
+    "saludo",
+    "validar_adjunto_visual"
+  ],
+  "clases_visuales": [
+    "consola_error",
+    "diagrama_arquitectura",
+    "formulario_aprobacion"
+  ],
+  "umbral_nlp": 0.35,
+  "min_cobertura_vocab": 0.35,
+  "img_size": [
+    224,
+    224
+  ],
+  "negaciones_preservadas": [
+    "jamas",
+    "ni",
+    "no",
+    "nunca",
+    "sin"
+  ]
+}
