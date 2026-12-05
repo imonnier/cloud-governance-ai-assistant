@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional
@@ -21,7 +22,9 @@ from coordinator_agent import CloudPreValidationCoordinatorAgent
 
 ARTIFACT_DIR = ROOT_DIR / "artifacts"
 ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
+DEFAULT_HF_REPO = "imonnier/cloud-governance-models"
 EXTENSIONES_PERMITIDAS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+INIT_LOCK = threading.Lock()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -69,9 +72,6 @@ def verificar_binario_imagen(ruta: Path) -> bool:
         return False
 
 
-DEFAULT_HF_REPO = "imonnier/cloud-governance-models"
-
-
 def obtener_ruta_keras() -> Optional[Path]:
     local_p = ARTIFACT_DIR / "resnet50_attachment_clf.keras"
     if local_p.exists():
@@ -85,7 +85,8 @@ def obtener_ruta_keras() -> Optional[Path]:
         Path("/tmp/artifacts").mkdir(parents=True, exist_ok=True)
         descargado = hf_hub_download(
             repo_id=repo_id,
-            filename=    local_dir="/tmp/artifacts",
+            filename="resnet50_attachment_clf.keras",
+            local_dir="/tmp/artifacts",
         )
         return Path(descargado)
     return None
@@ -97,41 +98,51 @@ def archivos_faltantes() -> list:
         "svm_intent_clf.joblib",
         "model_metadata.json",
     ]
-    faltan = [f for f in requeridos if not (ARTIFACT_DIR / f).exists()]
-    if obtener_ruta_keras() is None:
-        faltan.append("resnet50_attachment_clf.keras")
-    return faltan
+    return [f for f in requeridos if not (ARTIFACT_DIR / f).exists()]
 
 
 def inicializar_motores() -> Optional[str]:
     if STATE["nlp_engine"] is not None and STATE["vision_engine"] is not None:
         return None
 
-    faltantes = archivos_faltantes()
-    if faltantes:
-        return f"Artefactos pendientes en artifacts/: {', '.join(faltantes)}"
+    with INIT_LOCK:
+        if STATE["nlp_engine"] is not None and STATE["vision_engine"] is not None:
+            return None
 
-    with open(ARTIFACT_DIR / "model_metadata.json", "r", encoding="utf-8") as f:
-        meta = json.load(f)
+        faltantes = archivos_faltantes()
+        if faltantes:
+            return f"Artefactos pendientes en artifacts/: {', '.join(faltantes)}"
 
-    resumen_path = ARTIFACT_DIR / "final_metrics_summary.json"
-    if resumen_path.exists():
-        with open(resumen_path, "r", encoding="utf-8") as f:
-            STATE["eval_summary"] = json.load(f)
+        try:
+            keras_path = obtener_ruta_keras()
+        except Exception as exc:
+            return f"Error descargando modelo visual desde Hugging Face: {exc}"
 
-    STATE["metadata"] = meta
-    STATE["nlp_engine"] = CloudGovernanceNLPEngine(
-        vectorizer_path=ARTIFACT_DIR / "tfidf_vectorizer.joblib",
-        classifier_path=ARTIFACT_DIR / "svm_intent_clf.joblib",
-        umbral_confianza=float(meta.get("umbral_nlp", 0.35)),
-        min_cobertura=float(meta.get("min_cobertura_vocab", 0.35)),
-    )
-    STATE["vision_engine"] = CloudAttachmentVisionEngine(
-        model_path=ARTIFACT_DIR / clases_visuales=meta.get("clases_visuales"),
-        img_size=tuple(meta.get("img_size", [224, 224])),
-    )
-    logger.info("Motores NLP, Vision y Agente inicializados correctamente.")
-    return None
+        if keras_path is None or not keras_path.exists():
+            return "No se encontro resnet50_attachment_clf.keras local ni remoto."
+
+        with open(ARTIFACT_DIR / "model_metadata.json", "r", encoding="utf-8") as f:
+            meta = json.load(f)
+
+        resumen_path = ARTIFACT_DIR / "final_metrics_summary.json"
+        if resumen_path.exists():
+            with open(resumen_path, "r", encoding="utf-8") as f:
+                STATE["eval_summary"] = json.load(f)
+
+        STATE["metadata"] = meta
+        STATE["nlp_engine"] = CloudGovernanceNLPEngine(
+            vectorizer_path=ARTIFACT_DIR / "tfidf_vectorizer.joblib",
+            classifier_path=ARTIFACT_DIR / "svm_intent_clf.joblib",
+            umbral_confianza=float(meta.get("umbral_nlp", 0.35)),
+            min_cobertura=float(meta.get("min_cobertura_vocab", 0.35)),
+        )
+        STATE["vision_engine"] = CloudAttachmentVisionEngine(
+            model_path=keras_path,
+            clases_visuales=meta.get("clases_visuales"),
+            img_size=tuple(meta.get("img_size", [224, 224])),
+        )
+        logger.info("Motores NLP, Vision y Agente inicializados correctamente.")
+        return None
 
 
 def obtener_agente(session_id: str) -> CloudPreValidationCoordinatorAgent:
@@ -163,7 +174,6 @@ def registrar_latencia(inicio: float, exito: bool) -> float:
 def manejar_archivo_grande(_e):
     STATE["metrics"]["total_requests"] += 1
     STATE["metrics"]["failed_requests"] += 1
-    logger.warning("Rechazo HTTP 413: archivo adjunto supera 5 MB.")
     return jsonify({
         "ok": False,
         "error": "Payload Too Large: El archivo supera el limite de seguridad de 5 MB.",
@@ -208,7 +218,6 @@ def reset_session():
     payload = request.get_json(silent=True) or {}
     session_id = str(payload.get("session_id", "default"))
     STATE["sessions"].pop(session_id, None)
-    logger.info("Sesion reiniciada: %s", session_id)
     return jsonify({"ok": True, "session_id": session_id, "message": "Sesion reiniciada."}), 200
 
 
@@ -264,7 +273,6 @@ def predict():
 
         if tmp_path is not None and not verificar_binario_imagen(tmp_path):
             registrar_latencia(inicio, exito=False)
-            logger.warning("Rechazo HTTP 400: archivo adjunto con binario invalido o corrupto.")
             return jsonify({
                 "ok": False,
                 "error": "El archivo adjunto no es una imagen binaria valida o esta corrupto.",
@@ -283,15 +291,6 @@ def predict():
             ruta_imagen=str(tmp_path) if tmp_path else None,
         )
         lat_ms = registrar_latencia(inicio, exito=True)
-        logger.info(
-            "OK | session=%s | modo=%s | intent=%s | vis=%s | apto=%s | lat=%sms",
-            session_id,
-            resultado["modo_ruteo"],
-            resultado["intencion_nlp"],
-            resultado["clase_visual"],
-            resultado["apto_servicenow"],
-            lat_ms,
-        )
         return jsonify({
             "ok": True,
             "session_id": session_id,
