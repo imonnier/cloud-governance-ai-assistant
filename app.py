@@ -1,7 +1,18 @@
 import os
 import socket
 import threading
+import time
+import uuid
+import requests
+import streamlit as st
+from PIL import Image
 from werkzeug.serving import make_server
+
+st.set_page_config(
+    page_title="Cloud Governance AI Assistant",
+    page_icon="☁️",
+    layout="wide",
+)
 
 
 @st.cache_resource
@@ -13,18 +24,8 @@ def asegurar_api_flask_local() -> bool:
     srv = make_server("127.0.0.1", 5000, flask_app, threaded=True)
     hilo = threading.Thread(target=srv.serve_forever, daemon=True)
     hilo.start()
+    time.sleep(0.5)
     return True
-
-import uuid
-import requests
-import streamlit as st
-from PIL import Image
-
-st.set_page_config(
-    page_title="Cloud Governance AI Assistant",
-    page_icon="☁️",
-    layout="wide",
-)
 
 
 def obtener_secreto(clave: str, por_defecto: str = "") -> str:
@@ -53,10 +54,10 @@ def headers_api() -> dict:
 
 def consultar_endpoint(url: str) -> dict:
     try:
-        r = requests.get(url, headers=headers_api(), timeout=60)
+        r = requests.get(url, headers=headers_api(), timeout=90)
         return {"reachable": True, "http_code": r.status_code, "body": r.json()}
     except requests.exceptions.Timeout:
-        return {"reachable": False, "error": "Tiempo de espera agotado (backend despertando o inaccesible)."}
+        return {"reachable": False, "error": "Tiempo de espera agotado inicializando modelos."}
     except requests.exceptions.ConnectionError:
         return {"reachable": False, "error": "Sin conexion con el servidor Flask."}
     except Exception as exc:
@@ -66,15 +67,17 @@ def consultar_endpoint(url: str) -> dict:
 with st.sidebar:
     st.header("⚙️ Control & Monitoreo")
     api_input = st.text_input(
-        "URL API REST (Flask / HF / Cloudflare)",
+        "URL API REST (Flask / Cloudflare Tunnel)",
         value=st.session_state.api_url,
     )
     st.session_state.api_url = api_input.rstrip("/")
-    if any(h in st.session_state.api_url for h in ("127.0.0.1:5000", "localhost:5000")):
-        with st.spinner("Inicializando servicio Flask REST y cargando modelos IA..."):
-            asegurar_api_flask_local()
 
-    estado = consultar_endpoint(f"{st.session_state.api_url}/health")
+    if any(h in st.session_state.api_url for h in ("127.0.0.1:5000", "localhost:5000")):
+        asegurar_api_flask_local()
+
+    with st.spinner("Conectando con API Flask y cargando modelos IA..."):
+        estado = consultar_endpoint(f"{st.session_state.api_url}/health")
+
     if estado["reachable"] and estado["body"].get("ok"):
         st.success("🟢 API Flask Operativa (/health)")
         m = estado["body"].get("metrics", {})
@@ -98,7 +101,7 @@ with st.sidebar:
                 st.write(f"**ResNet50 Fuentes Externas:** Acc `{vis_ex.get('accuracy', 'N/A')}` | F1 `{vis_ex.get('f1_macro', 'N/A')}`")
             nlp_cmp = off.get("nlp_v3_comparativa", [])
             if nlp_cmp:
-                top = max(nlp_cmp, key=lambda x: x.get('CV_F1_Mean', 0))
+                top = max(nlp_cmp, key=lambda x: x.get("CV_F1_Mean", 0))
                 st.write(f"**NLP ({top.get('Configuracion')}):** CV F1 `{top.get('CV_F1_Mean')}`")
         else:
             st.caption("Metricas offline disponibles al conectar el backend.")
@@ -198,7 +201,7 @@ if disparar_envio:
                     data=data_form,
                     files=files_form,
                     headers=headers_api(),
-                    timeout=45,
+                    timeout=60,
                 )
                 cuerpo = resp.json()
 
@@ -230,8 +233,8 @@ if disparar_envio:
                     })
 
             except requests.exceptions.Timeout:
-                st.error("⏱️ Tiempo de espera agotado (>45s). Si el backend estaba en reposo, reintenta en unos segundos.")
+                st.error("⏱️ Tiempo de espera agotado (>60s). Reintenta en unos segundos.")
             except requests.exceptions.ConnectionError:
-                st.error("🔌 No se pudo conectar con la API Flask. Verifica que el servicio backend esté activo.")
+                st.error("🔌 No se pudo conectar con la API Flask. Verifica la URL configurada.")
             except Exception as exc:
                 st.error(f"❌ Error procesando la respuesta: {exc}")
