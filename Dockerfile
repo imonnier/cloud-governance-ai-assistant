@@ -10,6 +10,8 @@ COPY src/ ./src/
 COPY artifacts/ ./artifacts/
 COPY api.py .
 
+RUN chmod -R 777 /app
+
 EXPOSE 7860
 
-CMD ["gunicorn", "--bind", "0.0.0.0:7860", "--workers", "1", "--threads", "2", "--timeout", "120", "api:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:7860", "--workers", "1", "--threads", "4", "--timeout", "120", "api:app"]

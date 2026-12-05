@@ -28,7 +28,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
     handlers=[
         logging.StreamHandler(),
-        logging.FileHandler(ARTIFACT_DIR / "api_monitor.log", encoding="utf-8"),
+        logging.FileHandler("/tmp/api_monitor.log", encoding="utf-8"),
     ],
 )
 logger = logging.getLogger("cloud_governance_api")
