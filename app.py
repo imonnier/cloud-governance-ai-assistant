@@ -1,4 +1,20 @@
 import os
+import socket
+import threading
+from werkzeug.serving import make_server
+
+
+@st.cache_resource
+def asegurar_api_flask_local() -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if s.connect_ex(("127.0.0.1", 5000)) == 0:
+            return True
+    from api import app as flask_app
+    srv = make_server("127.0.0.1", 5000, flask_app, threaded=True)
+    hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+    hilo.start()
+    return True
+
 import uuid
 import requests
 import streamlit as st
@@ -27,7 +43,7 @@ if "session_id" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "api_url" not in st.session_state:
-    st.session_state.api_url = obtener_secreto("API_URL", "http://localhost:5000").rstrip("/")
+    st.session_state.api_url = obtener_secreto("API_URL", "http://127.0.0.1:5000").rstrip("/")
 
 
 def headers_api() -> dict:
@@ -37,7 +53,7 @@ def headers_api() -> dict:
 
 def consultar_endpoint(url: str) -> dict:
     try:
-        r = requests.get(url, headers=headers_api(), timeout=8)
+        r = requests.get(url, headers=headers_api(), timeout=60)
         return {"reachable": True, "http_code": r.status_code, "body": r.json()}
     except requests.exceptions.Timeout:
         return {"reachable": False, "error": "Tiempo de espera agotado (backend despertando o inaccesible)."}
@@ -54,6 +70,9 @@ with st.sidebar:
         value=st.session_state.api_url,
     )
     st.session_state.api_url = api_input.rstrip("/")
+    if any(h in st.session_state.api_url for h in ("127.0.0.1:5000", "localhost:5000")):
+        with st.spinner("Inicializando servicio Flask REST y cargando modelos IA..."):
+            asegurar_api_flask_local()
 
     estado = consultar_endpoint(f"{st.session_state.api_url}/health")
     if estado["reachable"] and estado["body"].get("ok"):

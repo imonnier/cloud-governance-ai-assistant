@@ -69,14 +69,38 @@ def verificar_binario_imagen(ruta: Path) -> bool:
         return False
 
 
+DEFAULT_HF_REPO = "imonnier/cloud-governance-models"
+
+
+def obtener_ruta_keras() -> Optional[Path]:
+    local_p = ARTIFACT_DIR / "resnet50_attachment_clf.keras"
+    if local_p.exists():
+        return local_p
+    tmp_p = Path("/tmp/artifacts/resnet50_attachment_clf.keras")
+    if tmp_p.exists():
+        return tmp_p
+    repo_id = os.environ.get("HF_MODEL_REPO", DEFAULT_HF_REPO).strip()
+    if repo_id:
+        from huggingface_hub import hf_hub_download
+        Path("/tmp/artifacts").mkdir(parents=True, exist_ok=True)
+        descargado = hf_hub_download(
+            repo_id=repo_id,
+            filename=    local_dir="/tmp/artifacts",
+        )
+        return Path(descargado)
+    return None
+
+
 def archivos_faltantes() -> list:
     requeridos = [
         "tfidf_vectorizer.joblib",
         "svm_intent_clf.joblib",
-        "resnet50_attachment_clf.keras",
         "model_metadata.json",
     ]
-    return [f for f in requeridos if not (ARTIFACT_DIR / f).exists()]
+    faltan = [f for f in requeridos if not (ARTIFACT_DIR / f).exists()]
+    if obtener_ruta_keras() is None:
+        faltan.append("resnet50_attachment_clf.keras")
+    return faltan
 
 
 def inicializar_motores() -> Optional[str]:
@@ -103,8 +127,7 @@ def inicializar_motores() -> Optional[str]:
         min_cobertura=float(meta.get("min_cobertura_vocab", 0.35)),
     )
     STATE["vision_engine"] = CloudAttachmentVisionEngine(
-        model_path=ARTIFACT_DIR / "resnet50_attachment_clf.keras",
-        clases_visuales=meta.get("clases_visuales"),
+        model_path=ARTIFACT_DIR / clases_visuales=meta.get("clases_visuales"),
         img_size=tuple(meta.get("img_size", [224, 224])),
     )
     logger.info("Motores NLP, Vision y Agente inicializados correctamente.")
