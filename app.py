@@ -196,13 +196,21 @@ if disparar_envio:
                         "imagen": (archivo_img.name, archivo_img.getvalue(), archivo_img.type or "image/png")
                     }
 
-                resp = requests.post(
-                    f"{st.session_state.api_url}/predict",
-                    data=data_form,
-                    files=files_form,
-                    headers=headers_api(),
-                    timeout=60,
-                )
+                if files_form:
+                    resp = requests.post(
+                        f"{st.session_state.api_url}/predict",
+                        data=data_form,
+                        files=files_form,
+                        headers=headers_api(),
+                        timeout=60,
+                    )
+                else:
+                    resp = requests.post(
+                        f"{st.session_state.api_url}/predict",
+                        json=data_form,
+                        headers=headers_api(),
+                        timeout=60,
+                    )
                 cuerpo = resp.json()
 
                 if resp.status_code != 200 or not cuerpo.get("ok"):
