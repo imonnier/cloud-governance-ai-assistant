@@ -4,6 +4,17 @@ import numpy as np
 from PIL import Image
 import tensorflow as tf
 from tensorflow.keras.applications.resnet50 import preprocess_input
+from tensorflow.keras.layers import Dense
+
+# Monkey-patch para ignorar quantization_config en modelos entrenados con Keras anterior
+_original_dense_from_config = Dense.from_config
+
+@classmethod
+def _safe_dense_from_config(cls, config):
+    config.pop("quantization_config", None)
+    return _original_dense_from_config(config)
+
+Dense.from_config = _safe_dense_from_config
 
 class CloudAttachmentVisionEngine:
     """Clasificador de evidencias visuales para tickets Cloud mediante ResNet50."""

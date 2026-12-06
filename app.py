@@ -18,10 +18,10 @@ st.set_page_config(
 @st.cache_resource
 def asegurar_api_flask_local() -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        if s.connect_ex(("127.0.0.1", 5000)) == 0:
+        if s.connect_ex(("127.0.0.1", 8888)) == 0:
             return True
     from api import app as flask_app
-    srv = make_server("127.0.0.1", 5000, flask_app, threaded=True)
+    srv = make_server("127.0.0.1", 8888, flask_app, threaded=True)
     hilo = threading.Thread(target=srv.serve_forever, daemon=True)
     hilo.start()
     time.sleep(0.5)
@@ -44,7 +44,7 @@ if "session_id" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "api_url" not in st.session_state:
-    st.session_state.api_url = obtener_secreto("API_URL", "http://127.0.0.1:5000").rstrip("/")
+    st.session_state.api_url = obtener_secreto("API_URL", "http://127.0.0.1:8888").rstrip("/")
 
 
 def headers_api() -> dict:
@@ -72,7 +72,7 @@ with st.sidebar:
     )
     st.session_state.api_url = api_input.rstrip("/")
 
-    if any(h in st.session_state.api_url for h in ("127.0.0.1:5000", "localhost:5000")):
+    if any(h in st.session_state.api_url for h in ("127.0.0.1:8888", "localhost:8888")):
         asegurar_api_flask_local()
 
     with st.spinner("Conectando con API Flask y cargando modelos IA..."):
